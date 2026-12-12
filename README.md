@@ -5,7 +5,7 @@ Habits, completion history, and streaks are saved in the current browser.
 
 ## Live demo
 
-Visit [Daymark Habit Tracker](https://mahamudul-hasan7.github.io/daymark-habit-tracker/).
+Visit [Daymark Habit Tracker](https://mahamudul-hasan7.github.io/Daily-Improve-/).
 The app is public and does not require an account.
 
 ## Run it
