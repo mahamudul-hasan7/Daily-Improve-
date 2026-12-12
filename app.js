@@ -1,3 +1,5 @@
+import { firebaseConfig } from "./firebase-config.js";
+
 const STORAGE_KEY = "daymark-habits-v1";
 const symbols = {
   Wellness: "♥",
@@ -23,6 +25,13 @@ const elements = {
   openFormButton: document.querySelector("#open-form-button"),
   cancelFormButton: document.querySelector("#cancel-form-button"),
   emptyAddButton: document.querySelector("#empty-add-button"),
+  accountLabel: document.querySelector("#account-label"),
+  googleSignInButton: document.querySelector("#google-signin-button"),
+  googleSignOutButton: document.querySelector("#google-signout-button"),
+  mergeDialog: document.querySelector("#merge-dialog"),
+  mergeDataButton: document.querySelector("#merge-data-button"),
+  useCloudButton: document.querySelector("#use-cloud-button"),
+  savingNote: document.querySelector("#saving-note"),
   mobileDock: document.querySelector("#mobile-dock"),
   mobileCompletion: document.querySelector("#mobile-completion"),
   mobileAddButton: document.querySelector("#mobile-add-button"),
@@ -37,9 +46,9 @@ function dateKey(date) {
   return `${year}-${month}-${day}`;
 }
 
-function loadHabits() {
+function loadHabits(key = STORAGE_KEY) {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    const saved = JSON.parse(localStorage.getItem(key) || "[]");
     if (!Array.isArray(saved)) throw new Error("Saved habit data is invalid.");
     return saved.filter((habit) =>
       habit &&
@@ -56,15 +65,214 @@ function loadHabits() {
 }
 
 let habits = loadHabits();
+let activeUser = null;
+let firebaseServices = null;
+let unsubscribeCloud = null;
+let authGeneration = 0;
+const pendingCloudChanges = new Map();
 
 function saveHabits() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(habits));
+    const key = activeUser ? `${STORAGE_KEY}:user:${activeUser.uid}` : STORAGE_KEY;
+    localStorage.setItem(key, JSON.stringify(habits));
     return true;
   } catch (error) {
     elements.notice.textContent = "Couldn't save changes. Check your browser storage settings.";
     console.error("Daymark could not save habits:", error);
     return false;
+  }
+}
+
+function accountStorageKey(uid) {
+  return `${STORAGE_KEY}:user:${uid}`;
+}
+
+function sameHabitSets(first, second) {
+  const normalize = (list) => list
+    .map((habit) => ({
+      id: habit.id,
+      name: habit.name,
+      category: habit.category,
+      completedDates: [...habit.completedDates].sort(),
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return JSON.stringify(normalize(first)) === JSON.stringify(normalize(second));
+}
+
+function mergeHabitSets(localHabits, cloudHabits) {
+  const merged = new Map(
+    cloudHabits.map((habit) => [
+      habit.id,
+      { ...habit, completedDates: [...new Set(habit.completedDates)] },
+    ]),
+  );
+  for (const localHabit of localHabits) {
+    const cloudHabit = merged.get(localHabit.id);
+    if (!cloudHabit) {
+      merged.set(localHabit.id, {
+        ...localHabit,
+        completedDates: [...new Set(localHabit.completedDates)],
+      });
+      continue;
+    }
+    cloudHabit.completedDates = [
+      ...new Set([...cloudHabit.completedDates, ...localHabit.completedDates]),
+    ];
+  }
+  return [...merged.values()];
+}
+
+function withPendingChanges(cloudHabits) {
+  const merged = new Map(cloudHabits.map((habit) => [habit.id, habit]));
+  for (const [id, change] of pendingCloudChanges) {
+    if (change.type === "delete") merged.delete(id);
+    else merged.set(id, change.habit);
+  }
+  return [...merged.values()];
+}
+
+function setAccountUi(user) {
+  const signedIn = Boolean(user);
+  elements.googleSignInButton.hidden = signedIn;
+  elements.googleSignOutButton.hidden = !signedIn;
+  elements.accountLabel.textContent = signedIn
+    ? `Google · ${user.displayName || user.email || "signed in"}`
+    : "Local save";
+  elements.savingNote.textContent = signedIn
+    ? "Synced to your Google account."
+    : "Your habits stay on this device.";
+}
+
+function chooseMerge() {
+  return new Promise((resolve) => {
+    const finish = (merge) => {
+      elements.mergeDialog.close();
+      resolve(merge);
+    };
+    elements.mergeDataButton.addEventListener("click", () => finish(true), { once: true });
+    elements.useCloudButton.addEventListener("click", () => finish(false), { once: true });
+    elements.mergeDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      finish(false);
+    }, { once: true });
+    elements.mergeDialog.showModal();
+  });
+}
+
+function syncErrorMessage(error) {
+  if (error.code === "auth/unauthorized-domain") {
+    return `Add ${window.location.hostname} to Firebase Authentication's authorized domains.`;
+  }
+  if (error.code === "auth/operation-not-allowed") {
+    return "Enable Google in Firebase Authentication sign-in providers.";
+  }
+  return error.message || "Cloud sync failed. Your changes are still saved on this device.";
+}
+
+async function commitCloudChange(id, change) {
+  if (!firebaseServices || !activeUser) return;
+  const uid = activeUser.uid;
+  try {
+    if (change.type === "delete") await firebaseServices.deleteHabit(uid, id);
+    else await firebaseServices.saveHabit(uid, change.habit);
+    if (pendingCloudChanges.get(id) === change) pendingCloudChanges.delete(id);
+  } catch (error) {
+    elements.notice.textContent = `Saved on this device, but Google sync failed: ${syncErrorMessage(error)}`;
+    console.error("Daymark could not sync a habit:", error);
+  }
+}
+
+function queueCloudChange(id, type, habit = null) {
+  if (!activeUser || !firebaseServices) return;
+  const previous = pendingCloudChanges.get(id);
+  const change = {
+    version: (previous?.version || 0) + 1,
+    type,
+    habit: habit ? { ...habit, completedDates: [...habit.completedDates] } : null,
+  };
+  pendingCloudChanges.set(id, change);
+  void commitCloudChange(id, change);
+}
+
+async function handleAuthState(user) {
+  const generation = ++authGeneration;
+  unsubscribeCloud?.();
+  unsubscribeCloud = null;
+  pendingCloudChanges.clear();
+
+  if (!user) {
+    activeUser = null;
+    habits = loadHabits();
+    setAccountUi(null);
+    elements.notice.textContent = "";
+    render();
+    return;
+  }
+
+  activeUser = user;
+  habits = loadHabits(accountStorageKey(user.uid));
+  setAccountUi(user);
+  elements.notice.textContent = "Loading your Google-saved habits…";
+  render();
+
+  try {
+    const cloudHabits = await firebaseServices.loadHabits(user.uid);
+    if (generation !== authGeneration) return;
+
+    const accountHabits = loadHabits(accountStorageKey(user.uid));
+    const guestHabits = loadHabits();
+    const localHabits = accountHabits.length ? accountHabits : guestHabits;
+    let selectedHabits = cloudHabits;
+    let shouldSyncLocal = false;
+
+    if (!cloudHabits.length && localHabits.length) {
+      selectedHabits = localHabits;
+      shouldSyncLocal = true;
+    } else if (cloudHabits.length && localHabits.length && !sameHabitSets(cloudHabits, localHabits)) {
+      const merge = await chooseMerge();
+      if (generation !== authGeneration) return;
+      if (merge) {
+        selectedHabits = mergeHabitSets(localHabits, cloudHabits);
+        shouldSyncLocal = true;
+      }
+    }
+
+    habits = selectedHabits;
+    saveHabits();
+    render();
+
+    if (shouldSyncLocal) {
+      const cloudById = new Map(cloudHabits.map((habit) => [habit.id, habit]));
+      for (const habit of selectedHabits) {
+        if (!sameHabitSets([habit], cloudById.has(habit.id) ? [cloudById.get(habit.id)] : [])) {
+          queueCloudChange(habit.id, "save", habit);
+        }
+      }
+      if (!accountHabits.length && guestHabits.length) {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    }
+
+    unsubscribeCloud = firebaseServices.watchHabits(
+      user.uid,
+      (remoteHabits) => {
+        if (generation !== authGeneration) return;
+        const latestHabits = withPendingChanges(remoteHabits);
+        if (sameHabitSets(habits, latestHabits)) return;
+        habits = latestHabits;
+        saveHabits();
+        render();
+      },
+      (error) => {
+        elements.notice.textContent = `Google sync stopped: ${syncErrorMessage(error)}`;
+        console.error("Daymark could not watch cloud habits:", error);
+      },
+    );
+    elements.notice.textContent = "Your habits are syncing with Google.";
+  } catch (error) {
+    if (generation !== authGeneration) return;
+    elements.notice.textContent = `Could not load Google data: ${syncErrorMessage(error)}`;
+    console.error("Daymark could not load cloud habits:", error);
   }
 }
 
@@ -192,6 +400,7 @@ function toggleHabit(id) {
     : [...habit.completedDates, today];
   if (saveHabits()) {
     elements.notice.textContent = "";
+    queueCloudChange(habit.id, "save", habit);
     render();
   } else {
     habit.completedDates = previous;
@@ -203,6 +412,7 @@ function deleteHabit(id) {
   habits = habits.filter((habit) => habit.id !== id);
   if (saveHabits()) {
     elements.notice.textContent = "Habit removed.";
+    queueCloudChange(id, "delete");
     render();
   } else {
     habits = previous;
@@ -229,19 +439,81 @@ elements.habitForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const name = elements.habitName.value.trim();
   if (!name) return elements.habitName.focus();
-  habits.push({
+  const habit = {
     id: crypto.randomUUID(),
     name,
     category: elements.habitCategory.value,
     completedDates: [],
-  });
+  };
+  habits.push(habit);
   if (saveHabits()) {
     hideForm();
     elements.notice.textContent = "Habit added. Make today count!";
+    queueCloudChange(habit.id, "save", habit);
     render();
   } else {
     habits.pop();
   }
 });
 
+function hasFirebaseConfig() {
+  return ["apiKey", "authDomain", "projectId", "appId"].every((key) => {
+    const value = firebaseConfig[key];
+    return typeof value === "string" && value.trim().length > 0;
+  });
+}
+
+elements.googleSignInButton.addEventListener("click", async () => {
+  if (!firebaseServices) {
+    elements.notice.textContent = hasFirebaseConfig()
+      ? "Firebase could not be initialized. Check your internet connection and setup."
+      : "Google sign-in needs Firebase setup. Follow the setup steps in README.";
+    return;
+  }
+  elements.googleSignInButton.disabled = true;
+  try {
+    await firebaseServices.signIn();
+  } catch (error) {
+    if (error.code !== "auth/popup-closed-by-user") {
+      elements.notice.textContent = `Google sign-in failed: ${syncErrorMessage(error)}`;
+      console.error("Daymark Google sign-in failed:", error);
+    }
+  } finally {
+    elements.googleSignInButton.disabled = false;
+  }
+});
+
+elements.googleSignOutButton.addEventListener("click", async () => {
+  try {
+    await firebaseServices.signOut();
+  } catch (error) {
+    elements.notice.textContent = `Could not sign out: ${syncErrorMessage(error)}`;
+    console.error("Daymark sign-out failed:", error);
+  }
+});
+
+window.addEventListener("online", () => {
+  for (const [id, change] of pendingCloudChanges) {
+    void commitCloudChange(id, change);
+  }
+});
+
 render();
+
+if (hasFirebaseConfig()) {
+  import("./firebase-sync.js")
+    .then(({ createFirebaseServices }) => {
+      firebaseServices = createFirebaseServices(firebaseConfig);
+      firebaseServices.observeAuth(handleAuthState, (error) => {
+        elements.notice.textContent = `Authentication error: ${syncErrorMessage(error)}`;
+        console.error("Daymark authentication state failed:", error);
+      });
+    })
+    .catch((error) => {
+      elements.accountLabel.textContent = "Google sync unavailable";
+      elements.notice.textContent = `Could not load Firebase. Check your internet connection: ${error.message}`;
+      console.error("Daymark Firebase initialization failed:", error);
+    });
+} else {
+  elements.accountLabel.textContent = "Local save · setup needed";
+}

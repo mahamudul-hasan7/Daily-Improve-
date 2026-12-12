@@ -8,7 +8,7 @@
     <title>Daymark — Daily Habit Tracker</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f7657'/%3E%3Ctext x='32' y='45' text-anchor='middle' font-size='42' font-family='Arial' font-weight='700' fill='white'%3Ed%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="style.css">
-    <script src="app.js" defer></script>
+    <script type="module" src="app.js"></script>
   </head>
   <body>
     <main class="app-shell">
@@ -17,7 +17,18 @@
           <span class="brand-icon" aria-hidden="true">d</span>
           <span>daymark</span>
         </a>
-        <p class="today-label" id="today-label"></p>
+        <div class="topbar-actions">
+          <p class="today-label" id="today-label"></p>
+          <span class="account-label" id="account-label">Local save</span>
+          <button class="google-button" id="google-signin-button" type="button" aria-label="Continue with Google">
+            <span class="google-mark" aria-hidden="true">G</span>
+            <span class="google-button-label">Continue with Google</span>
+          </button>
+          <button class="signout-button" id="google-signout-button" type="button" aria-label="Sign out" hidden>
+            <span class="signout-icon" aria-hidden="true">↪</span>
+            <span class="signout-label">Sign out</span>
+          </button>
+        </div>
       </header>
 
       <section class="welcome">
@@ -100,7 +111,7 @@
 
       <footer>
         <span>Progress, not perfection.</span>
-        <span>Your habits stay on this device.</span>
+        <span id="saving-note">Your habits stay on this device.</span>
       </footer>
     </main>
       <div class="mobile-dock" id="mobile-dock" hidden>
@@ -110,5 +121,16 @@
         </div>
         <button class="button button-primary" id="mobile-add-button" type="button">＋ Add habit</button>
       </div>
+    <dialog class="merge-dialog" id="merge-dialog" aria-labelledby="merge-title">
+      <div class="merge-dialog-content">
+        <p class="eyebrow">KEEP YOUR PROGRESS</p>
+        <h2 id="merge-title">Two sets of habits found</h2>
+        <p>This Google account and this device both have saved habits. Merge them to keep everything, or use only the habits saved to Google. Your device copy will remain saved locally.</p>
+        <div class="merge-actions">
+          <button class="button button-quiet" id="use-cloud-button" type="button">Use Google data</button>
+          <button class="button button-primary" id="merge-data-button" type="button">Merge both</button>
+        </div>
+      </div>
+    </dialog>
   </body>
 </html>
