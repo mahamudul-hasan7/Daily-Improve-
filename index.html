@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7f2">
+    <meta name="description" content="A simple daily habit tracker that helps you build a little momentum every day.">
+    <title>Daymark — Daily Habit Tracker</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f7657'/%3E%3Ctext x='32' y='45' text-anchor='middle' font-size='42' font-family='Arial' font-weight='700' fill='white'%3Ed%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Daymark home">
+          <span class="brand-icon" aria-hidden="true">d</span>
+          <span>daymark</span>
+        </a>
+        <p class="today-label" id="today-label"></p>
+      </header>
+
+      <section class="welcome">
+        <div>
+          <p class="eyebrow">YOUR DAILY RESET</p>
+          <h1>Small steps.<br><span>Real momentum.</span></h1>
+          <p class="welcome-copy">Show up for the habits that make you feel good.</p>
+        </div>
+        <div class="streak-card" aria-live="polite">
+          <span class="streak-icon" aria-hidden="true">✦</span>
+          <div>
+            <strong id="streak-count">0 days</strong>
+            <span>current streak</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="overview" aria-label="Today's progress">
+        <div class="overview-copy">
+          <div>
+            <p class="eyebrow">TODAY'S PROGRESS</p>
+            <h2><span id="completed-count">0</span> of <span id="total-count">0</span> habits done</h2>
+          </div>
+          <strong id="progress-percent">0%</strong>
+        </div>
+        <div class="progress-track" role="progressbar" aria-label="Today's habit completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
+          <span id="progress-fill"></span>
+        </div>
+      </section>
+
+      <section class="week-section" aria-labelledby="week-title">
+        <div class="section-title">
+          <div>
+            <p class="eyebrow">A LITTLE EVERY DAY</p>
+            <h2 id="week-title">This week</h2>
+          </div>
+          <span class="week-summary" id="week-summary">0 completions</span>
+        </div>
+        <div class="week-strip" id="week-strip" aria-label="Habit completion over the last seven days"></div>
+      </section>
+
+      <section class="habits-section" aria-labelledby="habits-title">
+        <div class="section-title habits-heading">
+          <div>
+            <p class="eyebrow">KEEP YOUR PROMISES</p>
+            <h2 id="habits-title">Your habits</h2>
+          </div>
+          <button class="button button-primary" id="open-form-button" type="button">＋ Add a habit</button>
+        </div>
+
+        <form class="add-form" id="habit-form" hidden>
+          <div class="form-field habit-name-field">
+            <label for="habit-name">Habit name</label>
+            <input id="habit-name" name="name" type="text" maxlength="48" placeholder="e.g. Read for 15 minutes" required>
+          </div>
+          <div class="form-field">
+            <label for="habit-category">Category</label>
+            <select id="habit-category" name="category">
+              <option>Wellness</option>
+              <option>Learning</option>
+              <option>Mindfulness</option>
+              <option>Personal</option>
+            </select>
+          </div>
+          <div class="form-actions">
+            <button class="button button-quiet" id="cancel-form-button" type="button">Cancel</button>
+            <button class="button button-primary" type="submit">Save habit</button>
+          </div>
+        </form>
+
+        <p class="notice" id="notice" role="status" aria-live="polite"></p>
+        <div class="habit-list" id="habit-list"></div>
+        <div class="empty-state" id="empty-state" hidden>
+          <span class="empty-icon" aria-hidden="true">✦</span>
+          <h3>A fresh start begins here</h3>
+          <p>Add one small habit you'd like to make part of your day.</p>
+          <button class="button button-secondary" id="empty-add-button" type="button">Add your first habit</button>
+        </div>
+      </section>
+
+      <footer>
+        <span>Progress, not perfection.</span>
+        <span>Your habits stay on this device.</span>
+      </footer>
+    </main>
+      <div class="mobile-dock" id="mobile-dock" hidden>
+        <div class="mobile-dock-progress">
+          <strong id="mobile-completion">0/0</strong>
+          <span>done today</span>
+        </div>
+        <button class="button button-primary" id="mobile-add-button" type="button">＋ Add habit</button>
+      </div>
+  </body>
+</html>
